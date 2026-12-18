@@ -14,7 +14,7 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
   glass.rotation.z = -0.055;
   const mobile = innerWidth < 760;
   r.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.1 : 1.4));
-  r.transmissionResolutionScale = mobile ? 0.52 : 0.78;
+
   function size() {
     let w = host.clientWidth,
       h = host.clientHeight;
@@ -32,6 +32,7 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
   }
   let env = surface(1024, 512),
     bg = $(".bg");
+  const panorama = new T.CanvasTexture(env.canvas);
   function light() {
     env.drawImage(bg, 0, 0, 1024, 512);
     env.fillStyle = "#06181177";
@@ -40,7 +41,8 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
       env.fillStyle = "#fffae7";
       env.fillRect(x, 38, x === 365 ? 80 : 14, 359);
     }
-    let map = new T.CanvasTexture(env.canvas);
+    panorama.needsUpdate = true;
+    let map = panorama.clone();
     map.colorSpace = T.SRGBColorSpace;
     map.mapping = T.EquirectangularReflectionMapping;
     world.environment = map;
@@ -55,62 +57,94 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
     parent.add(o);
     return o;
   }
-  const mat = (p) => new T.MeshPhysicalMaterial(p),
-    crystal = mat({
-      transmission: 1,
-      ior: 1.51,
-      roughness: 0.038,
-      thickness: 0.18,
-      envMapIntensity: 1.15,
-      clearcoat: 1,
+  // A continuous film of condensation. The same noise field travels with the glass.
+  const noise = new T.DataTexture(
+    crypto.getRandomValues(new Uint8Array(256 * 256)), 256, 256, T.RedFormat
+  );
+  noise.wrapS = noise.wrapT = T.RepeatWrapping;
+  noise.magFilter = T.LinearFilter;
+  noise.minFilter = T.LinearMipMapLinearFilter;
+  noise.generateMipmaps = true;
+  noise.needsUpdate = true;
+  const vertexShader = `
+    varying vec3 vN, vP, local;
+    void main(){
+      local=position;
+      vP=(modelMatrix*vec4(position,1.)).xyz;
+      vN=mat3(modelMatrix)*normal;
+      gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
+    }`;
+  function opticalSurface(handle=false) {
+    return new T.ShaderMaterial({
+      uniforms:{room:{value:panorama},grain:{value:noise},handle:{value:handle}},
+      transparent:true, depthWrite:false, vertexShader,
+      fragmentShader:`
+      uniform sampler2D room, grain;
+      uniform bool handle;
+      varying vec3 vN,vP,local;
+      vec3 sampleRoom(vec3 d){
+        vec2 uv=vec2(atan(d.z,d.x)*.159155+.5,asin(clamp(d.y,-1.,1.))*.31831+.5);
+        return texture2D(room,uv).rgb;
+      }
+      float strip(float v,float width){return 1.-smoothstep(width*.66,width+fwidth(v),abs(v));}
+      void main(){
+        vec3 viewDir=normalize(cameraPosition-vP);
+        vec3 n=normalize(vN);
+        float edge=1.-clamp(dot(viewDir,n),0.,1.);
+        float fresnel=.041+.959*pow(edge,5.);
+        float wall=handle?0.:smoothstep(-1.22,-1.08,local.y)*(1.-smoothstep(1.16,1.35,local.y));
+        vec2 uv=vec2(atan(local.x,local.z)*.95493,local.y);
+        float patches=texture2D(grain,uv*.017).r*.68+texture2D(grain,uv*.049).r*.32;
+        float mist=wall*(.22+.78*smoothstep(.15,.83,patches));
+        float fine=texture2D(grain,uv*1.23).r-.5;
+        float fleck=texture2D(grain,uv*.73).r-.5;
+        vec3 ray=reflect(-viewDir,n);
+        vec3 refr=refract(-viewDir,n,1./1.515);
+        vec3 reflected=sampleRoom(ray);
+        vec3 through=sampleRoom(normalize(refr-.52*n));
+        // Broad window reflection, dark flags and thin highlights at grazing angles.
+        float s=ray.x+.055*ray.y;
+        float shine=(strip(s+.78,.021)*.88+strip(s+.71,.085)*.26+
+          strip(s-.91,.026)*.75+strip(s-.77,.010)*.45+
+          strip(s+.3,.17)*.085)*smoothstep(-.98,.12,ray.z);
+        vec3 light=vec3(.94,.985,1.)*(shine*(.68+.17*ray.y)+fresnel*.55);
+        float thick=handle?1.:1.-smoothstep(-1.24,-1.16,local.y);
+        float scatter=mist*clamp(.14+.41*fine+.17*fleck,0.,.37);
+        float alpha=clamp(.032+fresnel*.84+shine*.62+scatter+.56*thick+.45*edge*edge,.0,1.);
+        vec3 radiance=light+reflected*(.075+.5*fresnel)+through*.44*thick
+          +vec3(.66,.75,.81)*scatter;
+        gl_FragColor=vec4(radiance/max(alpha,.001),alpha);
+        #include <colorspace_fragment>
+      }`
     });
+  }
+  const crystal=opticalSurface();
   const lathe = (a, m) =>
     mesh(
       new T.LatheGeometry(
         a.map((v) => new T.Vector2(...v)),
-        mobile ? 80 : 160,
+        mobile ? 128 : 192,
       ),
       m,
     );
   const body = lathe(
     [
-      [0, -1.47],
-      [0.94, -1.47],
-      [1, -1.42],
-      [1, -1.32],
-      [0.946, -1.21],
-      [0.96, 1.31],
-      [0.97, 1.38],
-      [0.955, 1.41],
-      [0.919, 1.41],
-      [0.899, 1.37],
-      [0.883, -1.12],
-      [0.84, -1.2],
-      [0, -1.2],
-    ],
-    crystal,
-  );
-  // Fluted lower wall and a thick, polished foot.
-  const wall = body.geometry.attributes.position;
-  for (let i = 0; i < wall.count; i++) {
-    const y = wall.getY(i),
-      x = wall.getX(i),
-      z = wall.getZ(i);
-    if (Math.hypot(x, z) > 0.92 && y < 1.32) {
-      const k =
-        1 + 0.016 * Math.cos(Math.atan2(x, z) * 16) * (y < 0 ? 1 : 0.22);
-      wall.setXYZ(i, x * k, y, z * k);
+      [0,-1.45],[.76,-1.45],[.87,-1.48],[.94,-1.48],[.982,-1.46],
+      [1,-1.42],[1,-1.35],[.986,-1.31],[.965,-1.26],[.955,-1.19],
+      [.95,-1.12],[.95,-.94],[.953,-.65],[.958,.4],[.96,1.26],
+      [.963,1.36],[.961,1.39],[.95,1.408],[.935,1.414],[.917,1.408],
+      [.904,1.39],[.902,1.36],[.899,-1.08],[.878,-1.15],[.81,-1.19],[0,-1.19],
+    ],crystal);
+  body.renderOrder=3;
+  const wall=body.geometry.attributes.position;
+  for(let i=0;i<wall.count;i++){
+    const x=wall.getX(i), y=wall.getY(i), z=wall.getZ(i);
+    if(Math.hypot(x,z)>.925 && y<-.65 && y>-1.35){
+      let k=1+.009*Math.cos(Math.atan2(x,z)*16);
+      wall.setXYZ(i,x*k,y,z*k);
     }
   }
   body.geometry.computeVertexNormals();
-  for (let y of [-1.4, -1.23, 1.39]) {
-    const lip = mesh(
-      new T.TorusGeometry(y === 1.39 ? 0.94 : 0.963, 0.031, 8, 96),
-      crystal,
-    );
-    lip.rotation.x = Math.PI / 2;
-    lip.position.y = y;
-  }
   const handle = new T.CatmullRomCurve3(
     [
       [0.92, 0.91],
@@ -121,11 +155,7 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
       [0.91, -0.9],
     ].map(([x, y]) => new T.Vector3(x, y, 0)),
   );
-  const handleGlass = crystal.clone();
-  handleGlass.transparent = true;
-  handleGlass.opacity = 0.68;
-  handleGlass.thickness = 0.26;
-  mesh(new T.TubeGeometry(handle, 48, 0.129, 16, false), handleGlass);
+  mesh(new T.TubeGeometry(handle,72,.137,32,false),opticalSurface(true)).renderOrder=2;
   let amber = surface(512, 256),
     g = amber.createLinearGradient(0, 0, 0, 256);
   ["#ffec99", "#ffb021", "#e57406", "#a63c00", "#ff9e08"].forEach((c, i) =>
@@ -146,8 +176,8 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
   let beer = new T.CanvasTexture(amber.canvas);
   beer.colorSpace = T.SRGBColorSpace;
   const liquid = mesh(
-    new T.CylinderGeometry(0.897, 0.876, 2.28, 64, 3),
-    mat({
+    new T.CylinderGeometry(0.898, 0.889, 2.29, 96, 3),
+    new T.MeshPhysicalMaterial({
       map: beer,
       emissiveMap: beer,
       emissive: 0xffae45,
@@ -178,76 +208,65 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
   grain.wrapS = T.RepeatWrapping;
   grain.repeat.x = 3;
   grain.colorSpace = T.SRGBColorSpace;
-  let head = lathe(
-    [
-      [0, 1.035],
-      [0.904, 1.035],
-      [0.913, 1.38],
-      [0.93, 1.42],
-      [0.94, 1.47],
-      [0.9, 1.53],
-      [0.77, 1.56],
-      [0.6, 1.565],
-      [0.3, 1.59],
-      [0, 1.59],
-    ],
-    mat({
-      map: grain,
-      bumpMap: grain,
-      bumpScale: 0.035,
-      roughness: 0.9,
-      emissive: 0xffeac3,
-      emissiveIntensity: 0.31,
-    }),
-  );
-  let pos = head.geometry.attributes.position,
-    rest = pos.array.slice();
-  function beads(n, drops) {
-    let m = new T.InstancedMesh(
-      new T.SphereGeometry(1, 8, 6),
-      drops
-        ? mat({
-            roughness: 0.06,
-            clearcoat: 1,
-            transparent: true,
-            opacity: 0.48,
-            metalness: 0.55,
-            envMapIntensity: 1.7,
-          })
-        : new T.MeshBasicMaterial({
-            color: 0xffe399,
-            transparent: true,
-            opacity: 0.65,
-          }),
-      n,
-    );
-    glass.add(m);
-    m.renderOrder = 2;
-    let data = Array.from({ length: n }, () => [
-      Math.random() * 6.28,
-      Math.random(),
-      0.005 + Math.random() ** 4 * (drops ? 0.031 : 0.013),
-      0.72 + 0.155 * Math.random(),
-    ]);
-    let o = new T.Object3D();
-    return (t) => {
-      data.forEach(([a, y, s, d], i) => {
-        let h = drops
-          ? y * 2.48 - 1.18
-          : ((y + t * (0.1 + s * 6)) % 1) * 2.18 - 1.13;
-        let radius = drops
-          ? 0.964 + h * 0.006 + 0.01 * Math.cos(a * 16)
-          : 0.91 + 0.004 * Math.sin(t + a);
-        o.position.set(radius * Math.sin(a), h, radius * Math.cos(a));
-        o.scale.set(s, s * (drops ? 1.32 : 1), s);
-        o.updateMatrix();
-        m.setMatrixAt(i, o.matrix);
-      });
-      m.instanceMatrix.needsUpdate = true;
-    };
+  // The crown and its overhanging lip share a single surface. The lower
+  // edge folds back against the wall, so the spill has a rounded underside.
+  const rings=[
+    [0,1.018],[.909,1.018],[.909,1.38],[.924,1.42],[.963,1.42],
+    [.975,1.43],[.99,1.45],[.985,1.49],[.963,1.53],[.9,1.57],
+    [.79,1.59],[.64,1.6],[.51,1.61],[.38,1.62],[.22,1.62],[0,1.62]
+  ];
+  const head=lathe(rings,new T.MeshStandardMaterial({
+    map:grain,bumpMap:grain,bumpScale:.018,roughness:.94,
+    emissive:0xfff4df,emissiveIntensity:.31
+  }));
+  const pos=head.geometry.attributes.position;
+  const segments=pos.count/rings.length;
+  const profiles=Array.from({length:segments},(_,j)=>{
+    const a=2*Math.PI*j/(segments-1);
+    const lobe=(center,width)=>1 / (1 + ((a-center)/width)**4);
+    return {x:Math.sin(a),z:Math.cos(a),
+      spill:.54*lobe(5.96,.115)+.14*lobe(5.72,.19)+.18*lobe(.86,.12)+.34*lobe(4.58,.17),
+      roll:.018*Math.cos(8*a)+.011*Math.sin(13*a)+.006*Math.sin(23*a)};
+  });
+  const lower=[0,0,0,.7,1,.99,.91,.62,.18,0];
+  function pour(t,p){
+    const surge=.5-.5*Math.cos(t*1.42-.35);
+    const flow=.19+.53*surge+.31*Math.sin(Math.PI*p);
+    glass.rotation.z=-.022+.048*Math.sin(t*1.42+.4)+.065*Math.sin(Math.PI*p);
+    profiles.forEach(({x,z,spill,roll},j)=>{
+      const depth=spill*flow;
+      for(let k=0;k<rings.length;k++){
+        const i=j*rings.length+k;
+        const [radius,y]=rings[k];
+        const weight=lower[k]||0;
+        const wave=.032*Math.sin(5*x*radius+1.4*t)*Math.cos(6*z*radius+t)
+          +.018*Math.cos(10*radius*x+6*radius*z)+roll*radius;
+        const rim=k>=3&&k<=7;
+        const rad=radius+(rim?weight*Math.min(.055,depth*.34):0);
+        const height=y+(k<2 ? .012*wave + .032*x*Math.sin(1.6*t) + .019*z*Math.cos(2*t)
+            : rim ? roll*.48 : wave)-weight*depth;
+        pos.setXYZ(i,rad*x,height,rad*z);
+      }
+    });
+    pos.needsUpdate=true;
+    head.geometry.computeVertexNormals();
   }
-  beads(mobile ? 230 : 550, true)(0);
-  let bubbles = beads(mobile ? 120 : 290, false);
+  // Fine rising carbonation stays behind the outer glass.
+  const count=mobile?110:240;
+  const fizz=new T.BufferGeometry();
+  const coords=new T.BufferAttribute(new Float32Array(count*3),3);
+  fizz.setAttribute('position',coords);
+  const seeds=Array.from({length:count},()=>[Math.random()*6.283,Math.random(),.07+Math.random()*.1]);
+  const points=new T.Points(fizz,new T.PointsMaterial({color:0xffe6a4,size:.009,opacity:.43,transparent:true,depthWrite:false}));
+  points.renderOrder=1;
+  glass.add(points);
+  function bubbles(t){
+    seeds.forEach(([a,y,s],i)=>{
+      const angle=a+.009*Math.sin(t*2+i);
+      coords.setXYZ(i,.901*Math.sin(angle),((y+t*s)%1)*2.12-1.11,.901*Math.cos(angle));
+    });
+    coords.needsUpdate=true;
+  }
   let ctx = surface(600, 336),
     logo = $("#logo"),
     label = new T.CanvasTexture(ctx.canvas);
@@ -343,7 +362,7 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
     if (slowFrames > 15 && now - epoch > 3000 && r.getPixelRatio() > 0.85) {
       slowFrames = 0;
       r.setPixelRatio(Math.max(0.82, r.getPixelRatio() - 0.08));
-      r.transmissionResolutionScale = 0.5;
+
     }
     last = now;
     let t = (now - epoch) / 1000,
@@ -363,18 +382,7 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
       );
     }
     fluid.needsUpdate = true;
-    for (let i = 0; i < pos.count; i++) {
-      let x = rest[i * 3],
-        z = rest[i * 3 + 2];
-      pos.setY(
-        i,
-        rest[i * 3 + 1] +
-          0.022 * Math.sin(x * 6 + t) * Math.cos(5 * z + t) +
-          0.028 * Math.cos(9 * x + 7 * z) +
-          0.045 * Math.sin(t * 1.6) * x,
-      );
-    }
-    pos.needsUpdate = true;
+    pour(t,p);
     const dist =
       Math.max(6.55, 4.43 / camera.aspect) + 1.65 * (1 - journey.intro);
     camera.position.set(

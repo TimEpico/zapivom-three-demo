@@ -218,6 +218,192 @@ const items = groups.flatMap((c, i) =>
       .join("<br>"),
   })),
 );
+// The selection stays in this tab. The restaurant confirms availability by phone.
+const kitchen = items.filter(x => x.i > 0 && x.i < 14);
+const portions = kitchen.flatMap(x => x.prices.map((price, j) => ({
+  dish: x, price, weight: x.units[j] || "",
+  key: JSON.stringify([x.i, x.name, x.units[j], price]),
+})));
+const basket = new Map();
+try {
+  const saved = JSON.parse(sessionStorage.getItem("zpDishes") || "{}");
+  for (const p of portions) {
+    const n = saved[p.key];
+    if (Number.isInteger(n) && n > 0 && n <= 99) basket.set(p, n);
+  }
+} catch {}
+
+function controls(p) {
+  const n = basket.get(p) || 0;
+  const title = p.dish.name + " " + p.weight;
+  return `<div class="quantity" data-portion="${portions.indexOf(p)}">
+    <button aria-label="Убрать порцию — ${title}" data-step="-1" ${n ? "" : "disabled"}>−</button>
+    <span>${n}</span>
+    <button aria-label="Добавить порцию — ${title}" data-step="1" ${n===99 ? "disabled" : ""}>+</button>
+  </div>`;
+}
+function dishPhoto(dish) {
+  return dish.pic == null ? "" :
+    `<img class="dish-photo" loading="lazy" src="${photoUrl(dish.pic)}" alt="${dish.name}">`;
+}
+// No network submission. Keep only the most recent receipt in this tab.
+let receipt;
+try {
+  const data = sessionStorage.getItem("zpReceipt");
+  if (typeof data === "string" && data) receipt = data;
+} catch {}
+function showReceipt() {
+  show("Заказ сохранён", `<p>Это демоверсия. Заказ остался в этой вкладке. Ресторан его не получил.</p>
+    <p class="receipt"></p><button id="forgetOrder">Удалить заказ и контактные данные</button>`);
+  $(".receipt").textContent = receipt;
+  $("#forgetOrder").onclick = () => {
+    try { sessionStorage.removeItem("zpReceipt"); } catch {}
+    receipt = null;
+    openCart();
+  };
+}
+function checkout() {
+  if (!basket.size) return;
+  const {sum,discount,due} = totals();
+  const mode = away ? "С собой · Самовывоз с Революционного проспекта, 47/1" : "В ресторане";
+  const summary = Array.from(basket, ([p,n]) => {
+    return p.dish.name + (p.weight ? " · "+p.weight : "") + " × "+n+" — "+money(p.price*n);
+  }).join("\n") + (away ? "\n\nБлюда · "+money(sum)+"\nСкидка 15% · −"+rubles(discount) : "") +
+    "\nИтого · "+rubles(due);
+  show("Оформление заказа", `
+    <form id="orderForm">
+      <label>Телефон<input type="tel" id="orderPhone" autocomplete="tel" required maxlength="24" placeholder="+7 (___) ___-__-__"></label>
+      ${away ? '<label>Время самовывоза <span>по желанию</span><input id="pickup" type="time"></label>' : '<label>Номер столика <span>по желанию</span><input id="tableNo" maxlength="12"></label>'}
+      <label>Комментарий <span>по желанию</span><textarea id="orderNote" rows="2" maxlength="400"></textarea></label>
+      <p class="receipt"></p>
+      <p class="demo-note">Демоверсия. Заказ и контакты сохранятся только в этой вкладке. Ресторан их не получит.</p>
+      <button class="gold" type="submit">Оформить демозаказ</button>
+    </form>`);
+  $(".receipt").textContent = mode+"\n\n"+summary;
+  const tel = $("#orderPhone");
+  tel.oninput = () => tel.setCustomValidity("");
+  $("#orderForm").insertAdjacentHTML("beforeend", '<button type="button" id="editCart">Вернуться в корзину</button>');
+  $("#editCart").onclick = openCart;
+  $("#orderForm").onsubmit = event => {
+    event.preventDefault();
+    const number = tel.value.trim().replace(/[\s()-]/g,"");
+    if (!/^(?:\+7|7|8)?[0-9]{10}$/.test(number)) {
+      tel.setCustomValidity("Укажите 10 цифр номера с кодом города или оператора, например +7 900 123-45-67.");
+    }
+    const extra = $(away ? "#pickup" : "#tableNo").value.trim();
+    const destination = mode + (extra ? (away ? "\nК " : "\nСтолик ")+extra : "");
+    if (!event.currentTarget.reportValidity()) return;
+    const note = $("#orderNote").value.trim();
+    receipt = destination+"\n"+tel.value.trim()+(note ? "\n"+note : "")+"\n\n"+summary;
+    try {
+      sessionStorage.setItem("zpReceipt", receipt);
+      sessionStorage.removeItem("zpDishes");
+    } catch {}
+    basket.clear();
+    renderBasket();
+    showReceipt();
+  };
+};
+
+function line(p, n) {
+  return `<div class="portion">${dishPhoto(p.dish)}<div class="dish-info">${p.dish.name}
+    <div class="weight">${money(p.price*n)}${p.weight ? " · "+(n>1 ? n+" × " : "")+p.weight : ""}</div></div>
+    ${controls(p)}</div>`;
+}
+let away = false;
+try { away = sessionStorage.getItem("zpService") === "away"; } catch {}
+function totals() {
+  let sum = 0, count = 0;
+  for (const [p,n] of basket) {
+    sum += n*p.price;
+    count += n;
+  }
+  // Prices in the menu are whole rubles. Calculate the discount in kopecks.
+  const discount = away ? sum*15 : 0;
+  return { sum, count, discount, due: sum*100-discount };
+}
+const rubles = cents => (cents/100).toLocaleString("ru-RU", {
+  minimumFractionDigits: cents%100 ? 2 : 0,
+}).replace(/\s/g," ")+" ₽";
+
+function openCart() {
+  show("Корзина", $("#cartTemplate").innerHTML);
+  $("#lastOrder").hidden = !receipt;
+  $("#lastOrder").onclick = showReceipt;
+  $("#checkout").onclick = checkout;
+  $("#choose").onclick = () => {
+    modal.close();
+    const box = $("#results").getBoundingClientRect();
+    if (box.top > innerHeight || box.bottom < 100) $("#menu").scrollIntoView();
+  };
+  $('#service input[value="'+(away ? "away" : "here")+'"]').checked = true;
+  $("#service").onchange = e => {
+    away = e.target.value === "away";
+    try { sessionStorage.setItem("zpService", e.target.value); } catch {}
+    renderBasket();
+  };
+  renderBasket();
+}
+function renderBasket() {
+  const {sum,count,discount,due} = totals();
+  $("#cartCount").textContent = count || "";
+  $("#cartButton").setAttribute("aria-label","Корзина, порций "+count);
+  for (const row of all(".menu-stepper")) {
+    const n = basket.get(portions[row.dataset.index]) || 0;
+    row.hidden = !n;
+    row.querySelector(".in-cart").textContent = "В корзине · "+n;
+    row.querySelector(".increase").disabled = n === 99;
+  }
+  for (const btn of all("[data-add]")) {
+    btn.hidden = !!btn.parentElement.querySelector(".menu-stepper:not([hidden])");
+  }
+  if (!$("#basket")) return;
+  $("#basket").innerHTML = Array.from(basket, ([p,n]) => line(p,n)).join("");
+  $("#subtotal").innerHTML = !count ? "Корзина пока пуста. Выберите блюда в меню." :
+    (away ? `<div>Блюда <span>${money(sum)}</span></div>
+      <div>Скидка 15% <span>−${rubles(discount)}</span></div>` : "") +
+    `<div class="due">Итого <span>${rubles(due)}</span></div>` +
+    (away ? '<p>Самовывоз · Революционный проспект, 47/1<br>Скидка не действует на деловые обеды.</p>' : "");
+  $("#checkout").hidden = !count;
+  $("#choose").classList.toggle("gold", !count);
+}
+function setQuantity(p,n) {
+  if (n>99) return openCart();
+  if (n>0) basket.set(p,n);
+  else basket.delete(p);
+  try {
+    sessionStorage.setItem("zpDishes", JSON.stringify(
+      Object.fromEntries(Array.from(basket, ([portion,qty]) => [portion.key,qty]))
+    ));
+  } catch {}
+  renderBasket();
+  if (p.dish.prices.length > 1) ScrollTrigger.refresh();
+}
+detail.addEventListener("click", event => {
+  const button = event.target.closest("[data-step]");
+  if (!button) return;
+  const index = button.parentElement.dataset.portion;
+  const p = portions[index];
+  setQuantity(p,(basket.get(p)||0)+Number(button.dataset.step));
+  const pair = detail.querySelector(`[data-portion="${index}"]`);
+  const next = pair?.querySelector(`[data-step="${button.dataset.step}"]:enabled`) ||
+    pair?.querySelector("button:enabled") || $("#choose");
+  next.focus({preventScroll:true});
+});
+$("#cartButton").onclick = openCart;
+function orderDish(x) {
+  const options = portions.filter(p => p.dish === x);
+  const choice = options.length > 1 ? '<fieldset class="sizes"><legend>Порция</legend>'+
+    options.map((p,i) => `<label><input type="radio" name="size" value="${i}" ${i===0?"checked":""}> ${p.weight} · ${money(p.price)}</label>`).join("")+'</fieldset>' : "";
+  detail.insertAdjacentHTML("beforeend", choice+'<button class="gold to-order">В корзину</button>');
+  $(".to-order").onclick = () => {
+    const p = options[Number($('input[name="size"]:checked')?.value || 0)];
+    setQuantity(p,(basket.get(p)||0)+1);
+    openCart();
+  };
+}
+renderBasket();
+
 const filter = $("#hasPhoto");
 function render() {
   const term = norm(q.value);
@@ -267,7 +453,7 @@ function render() {
             photoUrl(x.pic) +
             '" alt="">';
     b.innerHTML = img + "<div>" + x.name + "</div><span>" + x.price + "</span>";
-    b.onclick = () =>
+    b.onclick = () => {
       show(
         x.name,
         img +
@@ -279,8 +465,58 @@ function render() {
           (x.kind || groups[x.i].name) +
           "</div>",
       );
-    root.append(b);
+      if (kitchen.includes(x)) orderDish(x);
+    };
+    if (!kitchen.includes(x)) {
+      root.append(b);
+      continue;
+    }
+    const card = document.createElement("article");
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
+    const options = portions.filter(p => p.dish === x);
+    const add = document.createElement("button");
+    add.dataset.add = kitchen.indexOf(x);
+    add.textContent = options.length > 1 ? "Выбрать порцию" : "+ В корзину";
+    add.onclick = () => {
+      if (options.length > 1) return b.click();
+      setQuantity(options[0],1);
+      actions.querySelector(".increase").focus({preventScroll:true});
+    };
+    actions.append(add);
+    for (const p of options) {
+      const row = document.createElement("div");
+      row.className = "menu-stepper";
+      row.dataset.index = portions.indexOf(p);
+      const title = x.name + " " + p.weight;
+      if (options.length > 1) {
+        const size = document.createElement("span");
+        size.textContent = p.weight;
+        row.append(size);
+      }
+      const view = document.createElement("button");
+      view.className = "in-cart";
+      view.onclick = openCart;
+      row.append(view);
+      for (const delta of [-1,1]) {
+        const step = document.createElement("button");
+        step.className = delta > 0 ? "increase" : "decrease";
+        step.textContent = delta > 0 ? "+" : "−";
+        step.setAttribute("aria-label", (delta > 0 ? "Добавить порцию — " : "Убрать порцию — ")+title);
+        step.onclick = () => {
+          setQuantity(p,(basket.get(p)||0)+delta);
+          if (row.hidden || step.disabled) {
+            (actions.querySelector(".menu-stepper:not([hidden]) .decrease") || add).focus({preventScroll:true});
+          }
+        };
+        row.append(step);
+      }
+      actions.append(row);
+    }
+    card.append(b,actions);
+    root.append(card);
   }
+  renderBasket();
   ScrollTrigger.refresh();
 }
 filter.onchange = render;
@@ -304,6 +540,11 @@ cat.onchange = () => {
 };
 gsap.registerPlugin(ScrollTrigger);
 tab(1);
+// Old local delivery bookmarks now lead to the main menu.
+if (location.hash === "#delivery") {
+  history.replaceState(null, "", "#menu");
+  window.addEventListener("load", () => $("#menu").scrollIntoView({behavior:"instant"}));
+}
 let motion = !matchMedia("(prefers-reduced-motion: reduce),(max-height:545px)")
   .matches;
 let journey = { p: 0, intro: 0 },

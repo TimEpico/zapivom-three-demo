@@ -285,7 +285,7 @@ footer {
 #posters button:hover img {
   transform: translateY(-5px);
 }
-#results button:not(:has(img)) {
+#results button:not(:has(img),.card-actions button) {
   border-top: 1px solid #083b2c55;
   padding-top: 15px;
   font-size: 20px;
@@ -299,6 +299,16 @@ footer {
 }
 .split > * {
   min-width: 0;
+}
+.lunch-stars {
+  display: flex;
+  gap: 4px;
+  color: var(--y);
+  margin: 5px 0 7px;
+}
+.lunch-stars svg {
+  width: 17px;
+  height: 17px;
 }
 #lunch p {
   display: flex;
@@ -616,9 +626,6 @@ header {
 #logo {
   width: 125px;
 }
-.gold span {
-  margin-left: 24px;
-}
 #track {
   height: 220svh;
 }
@@ -685,7 +692,7 @@ header {
   mix-blend-mode: multiply;
   padding: 14px;
 }
-#results button:not(:has(img)) {
+#results button:not(:has(img),.card-actions button) {
   font-size: 22px;
 }
 #results button:hover {
@@ -800,11 +807,11 @@ footer .row {
   outline-offset: 3px;
 }
 @media (min-width: 981px) {
-  #results:has(button:nth-child(4)):not(:has(img)) {
+  #results:has(> :nth-child(4)):not(:has(img)) {
     grid-template-columns: 1fr 1fr;
     gap: 26px 5vw;
   }
-  #results button:not(:has(img)) {
+  #results button:not(:has(img),.card-actions button) {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
@@ -846,9 +853,6 @@ footer .row {
     gap: 5px;
     font-size: 12px;
   }
-  .gold span {
-    margin-left: 8px;
-  }
   #tabs {
     gap: 9vw;
   }
@@ -861,7 +865,7 @@ footer .row {
   .tools > * {
     font-size: 16px;
   }
-  #results button:not(:has(img)) {
+  #results button:not(:has(img),.card-actions button) {
     font-size: 20px;
   }
   .arrival {
@@ -1043,4 +1047,194 @@ footer .row {
 
 .cinema #catalog {
   background: var(--c);
+}
+
+.portion, .quantity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.portion {
+  border-bottom: 1px solid #05362744;
+  padding: 14px 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.weight {
+  font-size: 15px;
+  margin-top: 5px;
+}
+.quantity {
+  flex: none;
+  gap: 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.quantity span { min-width: 24px; }
+.quantity button {
+  width: 42px;
+  height: 44px;
+  font-size: 24px;
+  border: 1px solid;
+}
+.quantity button:enabled:hover {
+  background: var(--y);
+  text-decoration: none;
+}
+.quantity button:disabled { opacity: .35; cursor: default; }
+@media (min-width:981px) and (max-width:1220px) {
+  header { padding-inline: 3vw; font-size: 14px; }
+  nav { gap: 1.25vw; }
+}
+@media (max-width:980px) {
+  nav.open { max-height: calc(100dvh - var(--h)); overflow: auto; }
+}
+@media (max-width:680px) {
+  .portion { font-size: 16px; }
+}
+
+.order-actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.order-actions { flex-wrap: wrap; }
+#lastOrder, #choose:not(.gold), #forgetOrder {
+  text-decoration: underline;
+  min-height: 44px;
+}
+#lastOrder { margin-top: 12px; }
+#orderForm label { display: block; font-weight: bold; margin-bottom: 15px; }
+#orderForm label span, .demo-note { font-size: 15px; font-weight: normal; }
+#orderForm input, #orderForm textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 12px;
+  border: 1px solid #05362788;
+  background: #fffaf0;
+  color: var(--g);
+  font: 16px/1.35 Arial, sans-serif;
+  resize: vertical;
+}
+#orderForm .gold { width: 100%; }
+.receipt {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  border-block: 1px solid #05362755;
+  padding: 16px 0;
+  font-size: 16px;
+}
+@media (max-width: 600px) {
+  #basket .portion { display: grid; grid-template-columns: 28% 1fr; gap: 6px 14px; }
+  #detail #basket .dish-photo { width: 100%; grid-row: 1/3; }
+  #basket .quantity { grid-column: 2; justify-self: start; }
+  #basket .dish-info:first-child { grid-column: 1/-1; }
+  .order-actions { gap: 6px; }
+  .order-actions button { width: 100%; }
+}
+#cartButton {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-height:44px;
+  color:var(--y);
+}
+#cartCount:not(:empty) {
+  background:var(--y);
+  color:var(--g);
+  padding:0 5px;
+  font-size:14px;
+}
+#results article {
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  gap:14px;
+}
+#results article > button:first-child { width:100%; }
+.card-actions { margin-top:auto; }
+.menu-stepper {
+  display:grid;
+  grid-template-columns: minmax(0,max-content) 44px 44px;
+  gap:6px;
+  align-items:center;
+}
+.menu-stepper + .menu-stepper:not([hidden]) { margin-top:6px; }
+#results .menu-stepper span { grid-column:1/-1; margin:0; font-size:14px; }
+#results .menu-stepper button {
+  min-height:44px;
+  font:24px/1 Arial,sans-serif;
+  text-align:center;
+  border:1px solid var(--g);
+}
+#results .menu-stepper button:enabled:hover { background:var(--y); color:var(--g); }
+.menu-stepper button:disabled { opacity:.45; cursor:default; }
+#results .menu-stepper .in-cart,
+#results button[data-add] {
+  font: bold 15px Arial,sans-serif;
+  background:var(--g);
+  color:var(--c);
+  padding:12px 18px;
+  min-height:44px;
+}
+#results .menu-stepper .in-cart { padding:8px 12px; }
+#results button[data-add]:hover { color:var(--y); }
+#detail .dish-photo {
+  width:20%;
+  aspect-ratio:4/3;
+  object-fit:cover;
+  margin:0;
+}
+.dish-info { flex:1; min-width:0; }
+#service, .sizes {
+  padding:0;
+  margin:18px 0;
+  border:0;
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  min-width:0;
+}
+#service legend, .sizes legend { margin-bottom:8px; }
+#service label, .sizes label {
+  cursor:pointer;
+  border:1px solid var(--g);
+  padding:12px;
+  flex:1 0 auto;
+  text-align:center;
+}
+#service input, .sizes input { accent-color:var(--g); cursor:pointer; }
+#service label:has(:checked), .sizes label:has(:checked) {
+  background:var(--g);
+  color:var(--c);
+}
+#service label:has(:checked) b { color:var(--y); }
+#subtotal { margin:20px 0; }
+#subtotal div, .order-actions {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+#subtotal p { font-size:15px; }
+.due { font:600 26px Brygada,Georgia,serif; margin-top:10px; }
+.to-order, #editCart { width:100%; margin-top:16px; }
+#editCart { text-decoration:underline; min-height:44px; }
+@media (max-width: 1070px) {
+  #cartButton span { display:none; }
+}
+@media (max-width:680px) {
+  header .book { font-size:0; }
+  header .book::before { content:"Бронь"; font-size:14px; }
+  #cartButton span { display:inline; }
+  #cartButton { gap:3px; }
+}
+@media (max-width:380px) {
+  #cartButton span { display:none; }
+}
+@media (max-width:600px) {
+  #basket .dish-info:first-child + .quantity { grid-column:1/-1; }
+  #service label { padding:10px 6px; font-size:15px; }
+  .order-actions { flex-direction:column-reverse; }
 }

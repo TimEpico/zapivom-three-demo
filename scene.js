@@ -282,10 +282,18 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
   decal.renderOrder = 5;
   ctx.scale(2, 2);
   // Local coordinates in the original 300 × 168 logo.
-  const arm = new Path2D(
-    "M109 40L117 44L119 48L126 42L126 21H157V60H135L129 72H118L114 54Z",
+  // Cut along the original sleeve fold. Keep the cuff, hand and stein together.
+  const forearm = new Path2D(
+    "M119 48L125 41L125 20H157V72H120L119 66Q116 62 120 58Q118 54 119 48Z",
   );
-  const stein = new Path2D("M126 45L129 37L126 20H157V59H135L131 52L126 51Z");
+  const hand = new Path2D(
+    "M125 44L125 21H157V58H135L131 54L130 51L125 50Z",
+  );
+  const sleeve = new Path2D();
+  sleeve.rect(100, 20, 60, 55);
+  sleeve.addPath(hand);
+  const sleeveCut = new Path2D(forearm);
+  sleeveCut.rect(118, 63, 5, 6);
   const smooth = (x) => x * x * (3 - 2 * x);
   const clamp = (x) => Math.min(1, Math.max(0, x));
   function draw(t) {
@@ -298,46 +306,44 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
     ctx.clearRect(0, 0, 300, 168);
     ctx.drawImage(logo, 0, 0);
     if (lift > 0) {
+      const angle = -.59 * lift - .24 * tilt;
+      const lipX = 130 - 27 * lift;
+      const lipY = 32 - 1.5 * lift - 3 * Math.sin(lift * Math.PI);
+      const wristX = lipX - 2 * Math.cos(angle) - 14 * Math.sin(angle);
+      const wristY = lipY - 2 * Math.sin(angle) + 14 * Math.cos(angle);
+      // Bend at the wrist so the elbow stays outside the vest.
+      const bend = -.84 * lift - .09 * tilt;
       ctx.save();
-      ctx.clip(arm);
+      ctx.clip(sleeveCut);
       ctx.clearRect(0, 0, 300, 168);
       ctx.restore();
-      const angle = -lift * 0.76 - tilt * 0.27,
-        lipX = 130 - 26 * lift,
-        lipY = 32 - 1.5 * lift - 6 * Math.sin(lift * Math.PI);
-      const wristX = lipX - 2 * Math.cos(angle) - 14 * Math.sin(angle),
-        wristY = lipY - 2 * Math.sin(angle) + 14 * Math.cos(angle);
-      const elbowX = 124 + 3 * lift,
-        elbowY = 63 - 13 * lift;
+
       ctx.save();
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
+      ctx.translate(wristX, wristY);
+      ctx.rotate(bend);
+      ctx.translate(-128, -46);
+      // A small overlap under the cuff keeps the two cut edges joined.
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(124, 46, 7, 6);
       ctx.beginPath();
-      ctx.moveTo(112, 46);
-      ctx.quadraticCurveTo(117, 49, elbowX, elbowY);
-      ctx.lineTo(wristX, wristY);
-      for (const [color, width] of [
-        ["#19130f", 12],
-        ["#fff", 10],
-      ]) {
-        ctx.lineWidth = width;
-        ctx.strokeStyle = color;
-        ctx.stroke();
-      }
+      ctx.moveTo(119, 49);
+      ctx.quadraticCurveTo(118, 54, 120, 58);
+      ctx.quadraticCurveTo(116, 62, 119, 66);
+      ctx.lineWidth = 1.65;
+      ctx.strokeStyle = "rgba(28,21,19," + Math.min(1, lift * 3) + ")";
+      ctx.stroke();
+      ctx.clip(forearm);
+      ctx.clip(sleeve, "evenodd");
+      ctx.drawImage(logo, 0, 0);
       ctx.restore();
+
       ctx.save();
       ctx.translate(lipX, lipY);
       ctx.rotate(angle);
       ctx.translate(-130, -32);
-      ctx.clip(stein);
+      ctx.clip(hand);
       ctx.drawImage(logo, 0, 0);
       ctx.restore();
-      if (tilt > 0.1) {
-        ctx.fillStyle = "#f8d7b6";
-        ctx.beginPath();
-        ctx.ellipse(99, 36 + Math.sin(10 * t) * 0.65, 2.8, 1.7, 0, 0, 7);
-        ctx.fill();
-      }
     }
     label.needsUpdate = true;
   }

@@ -13,7 +13,7 @@ page=layout(Path('page.html').read_text()).replace('POLICYHERE',Path('policy.htm
 logo = 'data:image/png;base64,' + base64.b64encode(Path('logo.png').read_bytes()).decode('ascii')
 page = page.replace('"logo.png"', '"' + logo + '"')
 # Keep cached scripts and styles in sync with the generated page.
-for asset in ('app.js', 'style.css'):
+for asset in ('app.js', 'style.css', './scene.js'):
     version = hashlib.sha256(Path(asset).read_bytes()).hexdigest()[:12]
     page = page.replace(f'"{asset}"', f'"{asset}?v={version}"', 1)
 Path('index.html').write_text(page)

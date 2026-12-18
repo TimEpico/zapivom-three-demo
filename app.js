@@ -622,7 +622,7 @@ function usePhoto() {
 }
 function start() {
   if (motion)
-    import("./scene.js")
+    import($("#stage").dataset.scene)
       .then((m) => m.scene({ $, journey, gate, modal, usePhoto }))
       .catch(() => usePhoto());
   if (motion) gsap.to(journey, { intro: 1, duration: 2.6, ease: "power2.out" });

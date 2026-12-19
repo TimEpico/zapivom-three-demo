@@ -267,9 +267,41 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
     });
     coords.needsUpdate=true;
   }
-  let ctx = surface(600, 336),
+  // Resample the original print once, keeping the animation in logo coordinates.
+  const scale = mobile ? 4 : 5;
+  let print;
+  function preparePrint(image) {
+    const w = 300 * scale, h = 168 * scale;
+    const source = surface(w, h);
+    source.imageSmoothingQuality = "high";
+    source.drawImage(image, 0, 0, w, h);
+    const pixels = source.getImageData(0, 0, w, h);
+    const data = pixels.data, original = data.slice();
+    const dx = 4 * scale, dy = dx * w;
+    // Sharpen edges without pulling transparent black into the gold lettering.
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = 4 * (y*w+x);
+        if (!original[i+3]) continue;
+        const l = x < scale ? i : i-dx, r = x+scale >= w ? i : i+dx;
+        const u = y < scale ? i : i-dy, d = y+scale >= h ? i : i+dy;
+        const a = original[l+3]+original[r+3]+original[u+3]+original[d+3];
+        data[i+3] += 1.25*(original[i+3]-a/4);
+        if (!a) continue;
+        for (let k=0; k<3; k++) {
+          const mean = (original[l+k]*original[l+3]+original[r+k]*original[r+3]+
+            original[u+k]*original[u+3]+original[d+k]*original[d+3])/a;
+          data[i+k] += 1.1*(original[i+k]-mean);
+        }
+      }
+    }
+    source.putImageData(pixels, 0, 0);
+    return source.canvas;
+  }
+  let ctx = surface(300 * scale, 168 * scale),
     logo = $("#logo"),
     label = new T.CanvasTexture(ctx.canvas);
+  label.anisotropy = Math.min(4, r.capabilities.getMaxAnisotropy());
   label.colorSpace = T.SRGBColorSpace;
   let decal = mesh(
     new T.CylinderGeometry(0.99, 0.987, 1.14, 64, 1, true, -0.71, 1.94),
@@ -280,7 +312,7 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
     }),
   );
   decal.renderOrder = 5;
-  ctx.scale(2, 2);
+  ctx.scale(scale, scale);
   // Local coordinates in the original 300 × 168 logo.
   // Cut along the original sleeve fold. Keep the cuff, hand and stein together.
   const forearm = new Path2D(
@@ -304,7 +336,7 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
     const tilt =
       smooth(clamp((cycle - 1.6) / 0.8)) * smooth(clamp((3.82 - cycle) / 0.67));
     ctx.clearRect(0, 0, 300, 168);
-    ctx.drawImage(logo, 0, 0);
+    ctx.drawImage(print, 0, 0, 300, 168);
     if (lift > 0) {
       const angle = -.59 * lift - .24 * tilt;
       const lipX = 130 - 27 * lift;
@@ -334,7 +366,7 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
       ctx.stroke();
       ctx.clip(forearm);
       ctx.clip(sleeve, "evenodd");
-      ctx.drawImage(logo, 0, 0);
+      ctx.drawImage(print, 0, 0, 300, 168);
       ctx.restore();
 
       ctx.save();
@@ -342,11 +374,12 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
       ctx.rotate(angle);
       ctx.translate(-130, -32);
       ctx.clip(hand);
-      ctx.drawImage(logo, 0, 0);
+      ctx.drawImage(print, 0, 0, 300, 168);
       ctx.restore();
     }
     label.needsUpdate = true;
   }
+  let density = r.getPixelRatio();
   let active = false,
     frame = 0,
     last = 0,
@@ -365,14 +398,20 @@ export function scene({ $, journey, gate, modal, usePhoto }) {
       return;
     if (!epoch) epoch = now;
     slowFrames = last && now - last > 25 ? slowFrames + 1 : 0;
-    if (slowFrames > 15 && now - epoch > 3000 && r.getPixelRatio() > 0.85) {
+    if (slowFrames > 15 && now - epoch > 3000 && density > 0.85) {
       slowFrames = 0;
-      r.setPixelRatio(Math.max(0.82, r.getPixelRatio() - 0.08));
+      density = Math.max(0.82, density - 0.08);
 
     }
     last = now;
     let t = (now - epoch) / 1000,
       p = journey.p ** 1.45;
+    if (!print) print = preparePrint(logo);
+    // Offset CSS magnification during the close-up, with a fixed pixel budget.
+    const zoom = journey.p > .18 && journey.p < .68;
+    const ratio = zoom ? Math.max(density, Math.min(2.4, density*2.15,
+      Math.sqrt(3000000 / Math.max(1, host.clientWidth*host.clientHeight)))) : density;
+    if (r.getPixelRatio() !== ratio) r.setPixelRatio(ratio);
     draw(t);
     bubbles(t);
     for (let i = 0; i < fluid.count; i++) {
